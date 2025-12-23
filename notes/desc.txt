@@ -1,0 +1,69 @@
+I would like to build an analytic workflow processing engine. The project name is anvil. The tools in the workflow would be specified via yaml and include inputs, various tools like sorting, joining, filter, sql, etc and outputs. The inputs and outputs can be files, s3 buckets, http endpoints (get for input, post for output), etc. The engine should be built in rust using datafusion (latest version is v51) as the data handling/processing core. The inputs should be processed asynchronously so they can be read in parallel and any tools using their output as input can start as soon as possible. The workflow yaml needs to contain a way to link tools together meaning the output of one is used as the input of another. There also needs to be a way to specify a given tool will asynchronously generate an output file so partial results can be viewed. The goal is to have a tool matching pretty much whatever processing options are supported by the datafusion crate.
+
+I'd like to break functionality into crates. The initial crates should be anvil-cli and anvil-core and anvil-tools. The command line application running the engine lives in anvil-cli. Individual tool implementations live in anvil-tools with each tool having it's own module. The core processing and workflow handling goes in anvil-core. The root level Cargo.toml file should setup the workspace and specify anvil-cli as the binary. The crates should go into the anvil/crates subdirectory.
+
+I'd like to do this incrementally with a working binary at each point. 
+
+Step 1 is to read in a workflow, capture the tool configuration, setup a dag connecting the tools based on the links and validate the workflow including it not having any cycles.
+
+Example workflow yaml follows:
+
+name: example_pipeline
+
+tools:
+  - id: 1
+    type: input
+    name: users
+    enabled: true
+    format: parquet
+    uri: file:///./data/users.parquet
+
+  - id: 2
+    type: filter
+    name: adult_users
+    enabled: true
+    predicate: "age > 18"
+
+  - id: 3
+    type: join
+    name: user_orders
+    enabled: true
+    join_type: inner
+    on:
+      - left: user_id
+        right: user_id
+
+  - id: 4
+    type: output
+    name: result
+    format: parquet
+    uri: file:///./out/result.parquet
+    streaming: true
+
+links:
+  - src:
+      tool_id: 1
+    dst:
+      tool_id: 2
+
+  - src:
+      tool_id: 2
+      port: true
+    dst:
+      tool_id: 3
+      port: left
+
+  - src:
+      tool_id: 2
+      port: false
+    dst:
+      tool_id: 4
+
+  - src:
+      tool_id: 5
+    dst:
+      tool_id: 3
+      port: right
+
+  - src: { tool_id: 3 }
+    dst: { tool_id: 4 }

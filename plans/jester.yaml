@@ -1,0 +1,44 @@
+name: jester
+
+tools:
+  - id: 1
+    type: input
+    enabled: true
+    format: parquet
+    uri: file:///./data/users.parquet
+    outputs:
+      - name: out
+        port: "2"
+
+  - id: 2
+    type: filter
+    enabled: true
+    predicate: age > 18
+    outputs:
+      - name: "true"
+        port: 3:left
+      - name: "false"
+        port: "4"
+
+  - id: 5
+    type: input
+    enabled: true
+    format: parquet
+    uri: file:///./data/orders.parquet
+    outputs:
+      - name: out
+        port: 3:right
+
+  - id: 3
+    type: join
+    enabled: true
+    join_type: inner
+    on:
+      - left: user_id
+        right: user_id
+
+  - id: 4
+    type: output
+    enabled: true
+    format: parquet
+    uri: file:///./out/result.parquet

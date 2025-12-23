@@ -1,0 +1,10 @@
+[workspace]
+members = [
+    "crates/anvil-cli",
+    "crates/anvil-core",
+    "crates/anvil-tools",
+]
+
+resolver = "2"
+
+default-members = ["crates/anvil-cli"]

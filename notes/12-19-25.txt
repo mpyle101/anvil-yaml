@@ -1,0 +1,230 @@
+Absolutely — here is a **concise but complete project snapshot** you (or I) can use to resume later without losing any important decisions.
+
+---
+
+# anvil — Project State Summary (as of now)
+
+## Project Goal
+
+Build **anvil**, an analytic workflow processing engine in **Rust**, using **DataFusion (v51)** as the data processing core.
+
+Workflows are defined in **YAML** and describe:
+
+* inputs (files, S3, HTTP GET, etc.)
+* processing tools (filter, join, sort, SQL, etc.)
+* outputs (files, S3, HTTP POST, etc.)
+
+Execution will be asynchronous and parallel where possible, but **no execution is implemented yet**.
+
+---
+
+## Crate Structure (Workspace)
+
+```
+anvil/
+├─ Cargo.toml          # workspace root
+└─ crates/
+   ├─ anvil-cli        # binary entrypoint
+   ├─ anvil-core       # workflow parsing, plan building, validation
+   └─ anvil-tools      # tool definitions & metadata
+```
+
+* `anvil-cli`: loads YAML, builds plan, eventually runs engine
+* `anvil-core`: owns **Workflow** vs **Plan** distinction
+* `anvil-tools`: each tool in its own module, defines ports, config, semantics
+
+---
+
+## Core Concepts (Locked In)
+
+### Workflow vs Plan
+
+* **Workflow**: direct deserialization of YAML (configuration only)
+* **Plan**: validated, normalized, runnable graph (still logical only)
+
+We explicitly renamed “DAG” → **Plan**.
+
+---
+
+## Tools
+
+* Each tool has:
+
+  * numeric `id` (local to workflow)
+  * `type`
+  * `enabled` flag
+  * tool-specific config
+  * **explicit ports** (defined in code, not YAML)
+
+### Ports
+
+Ports are **typed metadata**, defined per tool:
+
+```rust
+struct Port {
+    name: &'static str,
+    direction: Input | Output,
+    cardinality: Single | Multiple,
+    required: bool,
+}
+```
+
+Examples:
+
+* Filter:
+
+  * input: `in` (required)
+  * outputs: `true`, `false`
+* Join:
+
+  * inputs: `left`, `right` (both required)
+  * outputs:
+
+    * `joined`
+    * `left_unmatched`
+    * `right_unmatched`
+
+---
+
+## YAML Output Wiring (Updated)
+
+Because YAML treats `true` / `false` as booleans, outputs are now **lists**, not maps.
+
+```yaml
+outputs:
+  - name: true
+    port: 3:left
+  - name: false
+    port: 4
+```
+
+This avoids YAML parsing issues and supports multi-output tools cleanly.
+
+---
+
+## Port Reference Grammar (Important)
+
+All wiring uses a **single string grammar**:
+
+```
+<optional scope>:<tool id>:<optional port name>
+```
+
+Parsing rules:
+
+* **1 part**: `<tool-id>`
+
+  * current scope
+  * default input port
+* **2 parts**:
+
+  * `<tool-id>:<port>` → current scope
+  * `<scope>:<tool-id>` → default input port
+* **3 parts**:
+
+  * `<scope>:<tool-id>:<port>`
+
+This is deterministic and machine-friendly.
+
+---
+
+## Scope (Current Decision)
+
+* **Scope exists conceptually**, but:
+* **Only one active scope today**: the workflow scope (`workflow.name`)
+* All internal tool IDs are rewritten as:
+
+```
+<workflow.name>:<tool-id>
+```
+
+Scope is:
+
+* stored internally
+* used during plan building
+* **not visible in YAML**
+* **not yet exercised by components**
+
+---
+
+## Components (Deferred Semantics)
+
+YAML supports:
+
+```yaml
+components:
+  - name: filter_and_sink
+    tools:
+      - id: 10
+      - id: 12
+```
+
+Current handling:
+
+* components are **parsed and internally validated**
+* components are **NOT executable**
+* components are **NOT expanded**
+* components do **NOT affect scope or plan**
+
+Reason:
+
+* meaningful components require explicit inputs, outputs, and name-based instantiation
+* that design is intentionally deferred
+
+---
+
+## Plan::build — Current Responsibilities
+
+1. Parse workflow YAML
+2. Index tools (by internal scoped IDs)
+3. Extract edges from `tool.outputs`
+4. Resolve port references (using workflow scope)
+5. Validate:
+
+   * tool existence
+   * port existence & direction
+   * cardinality
+   * required inputs
+6. Detect cycles
+7. Produce a **logical Plan** (no execution)
+
+---
+
+## What Is Explicitly *Not* Done Yet
+
+* No DataFusion execution
+* No async runtime
+* No component instantiation
+* No schema validation
+* No streaming / partial output behavior
+* No IO implementation
+
+---
+
+## Key Design Principles Agreed
+
+* Explicit > implicit
+* Machine-generated YAML is the primary target
+* No behavior not represented in YAML
+* Future-proof without premature semantics
+* Incremental progress with compiling code at every step
+
+---
+
+## Natural Next Steps (When Resuming)
+
+Safe next areas to work on:
+
+1. Finalize `Plan` data model & invariants
+2. Add schema-awareness to ports
+3. Map tools → DataFusion logical plans (still no execution)
+4. Improve validation diagnostics
+5. Design component instantiation & interfaces (later, explicitly)
+
+---
+
+If you come back later, you can start the next session with:
+
+> “I’m continuing the anvil workflow engine project — here’s the current design summary.”
+
+and paste this in. I’ll be able to pick up immediately.
